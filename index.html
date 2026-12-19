@@ -250,7 +250,7 @@ async function idbSet(k,v){const db=await idb();return new Promise((res,rej)=>{c
 let saveTimer=null,saveFail=false;
 function save(){clearTimeout(saveTimer);saveTimer=setTimeout(async()=>{try{await idbSet('state',S);saveFail=false}catch(e){if(!saveFail)toast('儲存失敗，請先匯出備份');saveFail=true;console.error(e)}},250)}
 let IDX=null,CF=null;
-function dirty(){IDX=null;CF=null;save()}
+function dirty(){IDX=null;CF=null;save();if(typeof cloudSched==='function')cloudSched()}
 function idx(){
   if(IDX)return IDX;
   const byDate=new Map();
@@ -374,7 +374,7 @@ function render(){
   renderNav();
   const pg=$('#page');
   const f={ledger:pageLedger,accounts:pageAccounts,add:pageAdd,stats:pageStats,settings:pageSettings}[ui.tab];
-  pg.innerHTML=(ui.tab==='settings'?'':priceWarnHTML())+f();
+  pg.innerHTML=(ui.tab==='settings'?cloudBannerHTML():topBanners())+f();
   maybeUpdatePrices();
   if(ui.tab==='add')document.querySelectorAll('.accrow .chip.on,.chips2 .chip.on').forEach(c=>{const p=c.parentElement;p.scrollLeft=Math.max(0,c.offsetLeft-p.offsetLeft-12)});
 }
@@ -753,6 +753,12 @@ function pageSettings(){
   <button class="li" data-a="accChipSheet">帳戶快捷列<small>記一筆下方的帳戶按鈕：${esc(chipAccs(null).map(a=>a.name).join('、')||'（無）')}</small></button>
   <button class="li" data-a="quickSheet">常用金額鈕<small>記一筆最上面點一下就記的按鈕，目前 ${(S.settings.quickList||[]).length} 個</small></button>
   <button class="li" data-a="manageCats">類別管理<small>新增、改名、換圖示、隱藏</small></button></div>
+  <div class="grp">雲端備份（Google 雲端硬碟）</div><div class="list">
+  <button class="li" data-a="gClientId">Client ID<small>${S.settings.gClientId?esc(S.settings.gClientId.slice(0,22))+'…':'尚未設定（要先到 Google 後台建立）'}</small></button>
+  <button class="li" data-a="gConnect">${S.settings.gOn?'重新連線':'連結 Google 雲端硬碟'}<small>${S.settings.gOn?(S.settings.gLast?'上次雲端備份：'+new Date(S.settings.gLast).toLocaleString('zh-TW',{hour12:false}):'已連結，尚未備份'):'連結後，記帳資料會自動備份到你的雲端硬碟'}${S.settings.gErr?'　⚠️ '+esc(S.settings.gErr):''}</small></button>
+  <button class="li" data-a="gNow">立即備份到雲端<small>${gOk()?'已連線':'需要先連線'}</small></button>
+  <button class="li" data-a="gRestore">從雲端還原<small>會取代目前所有資料</small></button>
+  ${S.settings.gOn?'<button class="li danger" data-a="gOff">中斷連結（停止自動備份）</button>':''}</div>
   <div class="grp">報價</div><div class="list">
   <button class="li" data-a="diag">測試報價<small>立刻抓一次股價與加密貨幣價格，並顯示每個來源的結果</small></button></div>
   <pre class="log" id="diaglog" hidden></pre>
@@ -925,9 +931,87 @@ function maybeUpdatePrices(){
   updatePrices().then(()=>{
     if($('#ov').classList.contains('on'))return;
     if(ui.tab==='accounts'||ui.tab==='ledger')render();
-    else if(ui.tab==='add'){const pg=$('#page');const o=pg.querySelector('[data-pw]');if(o)o.remove();const h=priceWarnHTML();if(h)pg.insertAdjacentHTML('afterbegin',h)}
+    else if(ui.tab==='add')bannerRefresh();
   });
 }
+
+/* ================= Google 雲端硬碟備份 ================= */
+const G={token:null,exp:0,timer:null,busy:false};
+const GFILE='記帳自動備份.json';
+const gOk=()=>!!G.token&&Date.now()<G.exp;
+function gLoad(){return new Promise((res,rej)=>{
+  if(window.google&&google.accounts&&google.accounts.oauth2)return res();
+  const sc=document.createElement('script');sc.src='https://accounts.google.com/gsi/client';sc.async=true;
+  sc.onload=()=>res();sc.onerror=()=>rej(new Error('載入不了 Google 登入元件'));document.head.appendChild(sc);
+})}
+// 必須在使用者點擊的當下呼叫（手機瀏覽器才不會擋視窗）
+function gAuth(){return new Promise((res,rej)=>{
+  const id=S.settings.gClientId;if(!id){rej(new Error('還沒填 Client ID'));return}
+  if(!(window.google&&google.accounts&&google.accounts.oauth2)){gLoad().catch(()=>{});rej(new Error('Google 元件還在載入，請再按一次'));return}
+  try{
+    const tc=google.accounts.oauth2.initTokenClient({client_id:id,scope:'https://www.googleapis.com/auth/drive.file',
+      callback:r=>{if(r.error){rej(new Error(r.error_description||r.error));return}G.token=r.access_token;G.exp=Date.now()+((+r.expires_in||3600)-90)*1000;res()},
+      error_callback:e=>rej(new Error(e&&e.type==='popup_closed'?'登入視窗被關閉':'登入失敗：'+((e&&(e.type||e.message))||'未知')))});
+    tc.requestAccessToken({prompt:S.settings.gOn?'':'consent'});
+  }catch(e){rej(e)}
+})}
+async function gFetch(url,opt){
+  const r=await fetch(url,Object.assign({},opt,{headers:Object.assign({Authorization:'Bearer '+G.token},(opt&&opt.headers)||{})}));
+  if(r.status===401){G.token=null;throw new Error('授權過期，請重新連線')}
+  if(!r.ok){let m='';try{m=(await r.json()).error.message}catch(e){}throw new Error('Google 回應 '+r.status+(m?'：'+m:''))}
+  return r;
+}
+async function gFindId(){
+  const q=encodeURIComponent(`name='${GFILE}' and trashed=false`);
+  const j=await (await gFetch('https://www.googleapis.com/drive/v3/files?spaces=drive&fields=files(id,modifiedTime)&orderBy=modifiedTime%20desc&q='+q)).json();
+  return j.files&&j.files[0]?j.files[0].id:null;
+}
+async function gUpload(){
+  const body=JSON.stringify(S);
+  let id=await gFindId();
+  if(id){
+    await gFetch('https://www.googleapis.com/upload/drive/v3/files/'+id+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json'},body});
+  }else{
+    const bd='bk'+Date.now();
+    const mp=`--${bd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({name:GFILE,mimeType:'application/json'})}\r\n--${bd}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${bd}--`;
+    await gFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+bd},body:mp});
+  }
+}
+async function cloudRun(){
+  if(!S.settings.gOn||G.busy)return false;
+  if(!gOk()){bannerRefresh();return false}
+  G.busy=true;
+  try{
+    await gUpload();
+    S.settings.gLast=Date.now();S.settings.lastBackup=Date.now();S.settings.gErr='';S.settings.gPending=false;save();
+    return true;
+  }catch(e){S.settings.gErr=String(e.message||e);save();toast('雲端備份失敗：'+S.settings.gErr);return false}
+  finally{G.busy=false;bannerRefresh()}
+}
+function cloudSched(){
+  if(!S.settings.gOn)return;
+  S.settings.gPending=true;
+  clearTimeout(G.timer);G.timer=setTimeout(()=>{cloudRun()},15000);
+  if(!gOk())setTimeout(bannerRefresh,0);
+}
+function cloudBannerHTML(){
+  if(!S.settings.gOn||!(S.settings.gPending||S.settings.gErr)||gOk())return '';
+  return `<div class="banner" data-pw style="margin:8px 12px"><span>☁️ 雲端備份需要重新連線${S.settings.gErr?'（'+esc(S.settings.gErr)+'）':''}</span><button data-a="gReauth">連線</button></div>`;
+}
+function bannerRefresh(){
+  if(!$('#ov').classList.contains('on')&&ui.tab==='add'){
+    const pg=$('#page');pg.querySelectorAll('[data-pw]').forEach(x=>x.remove());
+    const h=topBanners();if(h)pg.insertAdjacentHTML('afterbegin',h);
+  }else if(!$('#ov').classList.contains('on')&&(ui.tab==='ledger'||ui.tab==='accounts'||ui.tab==='settings'))render();
+}
+function topBanners(){return cloudBannerHTML()+priceWarnHTML()}
+function applyRestore(j){
+  if(!j||!Array.isArray(j.accounts)||!Array.isArray(j.txs))throw new Error('不是記帳備份檔');
+  if(!confirm(`備份內有 ${j.accounts.length} 個帳戶、${j.txs.length} 筆紀錄。要取代目前所有資料嗎？`))return false;
+  const keep={gClientId:S.settings.gClientId,gOn:S.settings.gOn};
+  S=j;migrate(S);Object.assign(S.settings,keep);dirty();D=newDraft();toast('已還原');render();return true;
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.settings.gOn&&S.settings.gPending&&gOk()){clearTimeout(G.timer);cloudRun()}});
 
 /* ================= 動作 ================= */
 const A={
@@ -980,6 +1064,34 @@ const A={
     else{const last=e.split(/[+\-*/]/).pop();e=(last==='0')?e.slice(0,-1)+v:e+v}
     if(e.length>16)return;
     D.expr=e;$('#amt').textContent=showExpr(e)||'0';
+  },
+  gClientId:()=>{
+    const v=prompt('貼上 Google 的 Client ID（結尾是 .apps.googleusercontent.com）',S.settings.gClientId||'');
+    if(v===null)return;S.settings.gClientId=v.trim();save();if(S.settings.gClientId)gLoad().catch(()=>{});render();
+  },
+  gConnect:async()=>{
+    try{await gAuth();S.settings.gOn=true;save();toast('已連線，備份中…');const ok=await cloudRun();toast(ok?'☁️ 已備份到 Google 雲端硬碟':'備份失敗');render()}
+    catch(e){toast('連線失敗：'+(e.message||e))}
+  },
+  gReauth:async()=>{
+    try{await gAuth();await cloudRun();render()}catch(e){toast('連線失敗：'+(e.message||e))}
+  },
+  gNow:async()=>{
+    try{if(!gOk())await gAuth();S.settings.gOn=true;const ok=await cloudRun();toast(ok?'☁️ 已備份':'備份失敗');render()}
+    catch(e){toast('失敗：'+(e.message||e))}
+  },
+  gRestore:async()=>{
+    try{
+      if(!gOk())await gAuth();
+      const id=await gFindId();if(!id){toast('雲端上找不到備份檔');return}
+      const j=await (await gFetch('https://www.googleapis.com/drive/v3/files/'+id+'?alt=media')).json();
+      applyRestore(j);
+    }catch(e){toast('還原失敗：'+(e.message||e))}
+  },
+  gOff:()=>{
+    if(!confirm('要停止自動備份嗎？雲端上已有的備份檔不會被刪除。'))return;
+    if(G.token&&window.google&&google.accounts&&google.accounts.oauth2)try{google.accounts.oauth2.revoke(G.token,()=>{})}catch(e){}
+    G.token=null;S.settings.gOn=false;S.settings.gPending=false;S.settings.gErr='';save();render();toast('已中斷連結');
   },
   accChipSheet:()=>accChipSheet(),
   chipTog:el=>{
@@ -1159,10 +1271,7 @@ document.addEventListener('change',e=>{
     const rd=new FileReader();
     rd.onload=()=>{
       try{
-        const j=JSON.parse(String(rd.result));
-        if(!j||!Array.isArray(j.accounts)||!Array.isArray(j.txs))throw new Error('不是記帳備份檔');
-        if(!confirm(`備份內有 ${j.accounts.length} 個帳戶、${j.txs.length} 筆紀錄。要取代目前所有資料嗎？`))return;
-        S=j;migrate(S);dirty();D=newDraft();toast('已還原');render();
+        applyRestore(JSON.parse(String(rd.result)));
       }catch(err){toast('還原失敗：'+err.message)}
     };
     rd.readAsText(f);
