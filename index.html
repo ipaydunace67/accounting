@@ -994,10 +994,7 @@ function cloudSched(){
   clearTimeout(G.timer);G.timer=setTimeout(()=>{cloudRun()},15000);
   if(!gOk())setTimeout(bannerRefresh,0);
 }
-function cloudBannerHTML(){
-  if(!S.settings.gOn||!(S.settings.gPending||S.settings.gErr)||gOk())return '';
-  return `<div class="banner" data-pw style="margin:8px 12px"><span>☁️ 雲端備份需要重新連線${S.settings.gErr?'（'+esc(S.settings.gErr)+'）':''}</span><button data-a="gReauth">連線</button></div>`;
-}
+function cloudBannerHTML(){return ''} // 不再顯示雲端重新連線提醒
 function bannerRefresh(){
   if(!$('#ov').classList.contains('on')&&ui.tab==='add'){
     const pg=$('#page');pg.querySelectorAll('[data-pw]').forEach(x=>x.remove());
