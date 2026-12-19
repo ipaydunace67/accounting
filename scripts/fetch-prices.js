@@ -18,6 +18,7 @@ async function getJSON(url, tries = 3) {
   }
   throw err;
 }
+const OKCODE = c => /^(\d{4}|00\d{3,4}[A-Z]?)$/.test(c); // 一般股票與 ETF，排除權證
 const num = x => { const n = parseFloat(String(x).replace(/,/g, '')); return n > 0 ? n : null; };
 
 // CoinGecko id -> 幣安代號
@@ -36,7 +37,7 @@ async function main() {
   try {
     const j = await getJSON('https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_AVG_ALL');
     let n = 0;
-    for (const r of j) { const p = num(r.ClosingPrice); if (p) { out.stocks[r.Code] = { price: p, src: '證交所' }; n++; } }
+    for (const r of j) { const p = num(r.ClosingPrice); if (p && OKCODE(r.Code)) { out.stocks[r.Code] = { price: p, src: '證交所' }; n++; } }
     console.log('證交所', n, '檔'); if (n) ok++;
   } catch (e) { out.errors.push('證交所：' + e.message); console.log('證交所失敗', e.message); }
 
@@ -44,7 +45,7 @@ async function main() {
   try {
     const j = await getJSON('https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes');
     let n = 0;
-    for (const r of j) { const p = num(r.Close); if (p && !out.stocks[r.SecuritiesCompanyCode]) { out.stocks[r.SecuritiesCompanyCode] = { price: p, src: '櫃買中心' }; n++; } }
+    for (const r of j) { const p = num(r.Close); if (p && OKCODE(r.SecuritiesCompanyCode) && !out.stocks[r.SecuritiesCompanyCode]) { out.stocks[r.SecuritiesCompanyCode] = { price: p, src: '櫃買中心' }; n++; } }
     console.log('櫃買', n, '檔');
   } catch (e) { out.errors.push('櫃買：' + e.message); console.log('櫃買失敗', e.message); }
 
