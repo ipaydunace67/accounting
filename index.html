@@ -795,6 +795,7 @@ async function updatePrices(){
     let PJ=null;
     try{PJ=await fetchJSON('prices.json?_='+Date.now(),8000);const t=Date.parse(PJ.updated);log.push('✓ prices.json（每日 16:00 自動抓）：'+(t?new Date(t).toLocaleString('zh-TW',{hour12:false}):'?'))}catch(e){log.push('✗ prices.json：'+(e.message||e))}
     const pjTs=PJ&&Date.parse(PJ.updated)||Date.now();
+    if(PJ&&PJ.fx&&PJ.fx.USD>0){S.settings.usdTwd=PJ.fx.USD;if(PJ.fx.JPY>0)S.settings.jpyTwd=PJ.fx.JPY;changed=true;log.push(`✓ 匯率 台灣銀行：USD ${PJ.fx.USD}，JPY ${PJ.fx.JPY||'-'}`)}
     const done=new Set();
     if(PJ){
       for(const a of S.accounts){
