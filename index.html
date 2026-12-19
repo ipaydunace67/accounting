@@ -999,7 +999,7 @@ function bannerRefresh(){
   if(!$('#ov').classList.contains('on')&&ui.tab==='add'){
     const pg=$('#page');pg.querySelectorAll('[data-pw]').forEach(x=>x.remove());
     const h=topBanners();if(h)pg.insertAdjacentHTML('afterbegin',h);
-  }else if(!$('#ov').classList.contains('on')&&(ui.tab==='ledger'||ui.tab==='accounts'||ui.tab==='settings'))render();
+  }else if(!$('#ov').classList.contains('on')&&(ui.tab==='ledger'||ui.tab==='accounts'))render();
 }
 function topBanners(){return cloudBannerHTML()+priceWarnHTML()}
 function applyRestore(j){
