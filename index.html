@@ -340,12 +340,22 @@ function renderNav(){
   $('#nav').innerHTML=items.map(([k,l,i])=>`<button class="${ui.tab===k?'on':''} ${k==='add'?'plus':''}" data-a="go" data-v="${k}">${i}<span>${l}</span></button>`).join('');
 }
 function go(tab){ui.tab=tab;if(tab==='add'&&!D)D=newDraft();render();window.scrollTo(0,0)}
+function priceWarnHTML(){
+  const pj=S.settings.pj;if(!pj)return '';
+  if(!S.accounts.some(a=>!a.archived&&(a.stock||(a.crypto&&a.crypto.coin))))return '';
+  const w=(pj.warn||[]).slice();
+  if(pj.updated){const d=(Date.now()-pj.updated)/864e5;if(d>2)w.push('報價已 '+Math.floor(d)+' 天沒更新')}
+  if(!w.length)return '';
+  const key=w.join('|').replace(/報價已 \d+ 天/,'報價已久');
+  if(S.settings.warnOff===key)return '';
+  return `<div class="banner" data-pw style="margin:8px 12px"><span>⚠️ ${w.map(esc).join('；')}</span><button data-a="warnOff" data-k="${esc(key)}">知道了</button></div>`;
+}
 function render(){
   renderNav();
   const pg=$('#page');
   const f={ledger:pageLedger,accounts:pageAccounts,add:pageAdd,stats:pageStats,settings:pageSettings}[ui.tab];
-  pg.innerHTML=f();
-  if(ui.tab==='accounts')maybeUpdatePrices();
+  pg.innerHTML=(ui.tab==='settings'?'':priceWarnHTML())+f();
+  maybeUpdatePrices();
   if(ui.tab==='add')document.querySelectorAll('.accrow .chip.on,.chips2 .chip.on').forEach(c=>{const p=c.parentElement;p.scrollLeft=Math.max(0,c.offsetLeft-p.offsetLeft-12)});
 }
 
@@ -794,6 +804,16 @@ async function updatePrices(){
     let PJ=null;
     try{PJ=await fetchJSON('prices.json?_='+Date.now(),8000);const t=Date.parse(PJ.updated);log.push('✓ prices.json（每日 16:00 自動抓）：'+(t?new Date(t).toLocaleString('zh-TW',{hour12:false}):'?'))}catch(e){log.push('✗ prices.json：'+(e.message||e))}
     const pjTs=PJ&&Date.parse(PJ.updated)||Date.now();
+    {const w=[];
+     if(!PJ)w.push('讀不到報價檔，價格可能是舊的');
+     else{
+       (PJ.errors||[]).forEach(e=>w.push('抓價失敗：'+e));
+       if(PJ.stocksStale)w.push('台股報價沿用舊資料');if(PJ.cryptoStale)w.push('幣價沿用舊資料');if(PJ.fxStale)w.push('匯率沿用舊資料');
+       for(const a of S.accounts){if(a.archived)continue;
+         if(a.stock&&!(PJ.stocks&&PJ.stocks[a.stock.symbol]))w.push('找不到股票 '+a.stock.symbol+' 的報價');
+         if(a.crypto&&a.crypto.coin&&!(PJ.crypto&&PJ.crypto[a.crypto.coin]))w.push('找不到幣種 '+a.crypto.coin+' 的報價（ID 是否正確？）')}
+     }
+     S.settings.pj={ok:!!PJ,updated:PJ?Date.parse(PJ.updated)||0:(S.settings.pj&&S.settings.pj.updated)||0,warn:w}}
     if(PJ&&PJ.fx&&PJ.fx.USD>0){S.settings.usdTwd=PJ.fx.USD;S.settings.fxSrc=PJ.fx.src||'';changed=true;log.push(`✓ 匯率 ${PJ.fx.src||''}：USD ${PJ.fx.USD}`)}
     const done=new Set();
     if(PJ){
@@ -826,12 +846,17 @@ async function updatePrices(){
 function maybeUpdatePrices(){
   const has=S.accounts.some(a=>!a.archived&&(a.stock||(a.crypto&&a.crypto.coin)));
   if(!has||Date.now()-(S.settings.priceTs||0)<5*60*1000||pricing)return;
-  updatePrices().then(()=>{if(ui.tab==='accounts'&&!$('#ov').classList.contains('on'))render()});
+  updatePrices().then(()=>{
+    if($('#ov').classList.contains('on'))return;
+    if(ui.tab==='accounts'||ui.tab==='ledger')render();
+    else if(ui.tab==='add'){const pg=$('#page');const o=pg.querySelector('[data-pw]');if(o)o.remove();const h=priceWarnHTML();if(h)pg.insertAdjacentHTML('afterbegin',h)}
+  });
 }
 
 /* ================= 動作 ================= */
 const A={
   go:el=>go(el.dataset.v),
+  warnOff:el=>{S.settings.warnOff=el.dataset.k;save();render()},
   close:()=>{closeSheet();render()},
   undo:el=>{
     const i=S.txs.findIndex(t=>t.id===el.dataset.id);
