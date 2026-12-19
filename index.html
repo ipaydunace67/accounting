@@ -665,8 +665,7 @@ function pageSettings(){
   <button class="li" data-a="exportCsv">匯出 CSV<small>格式與天天記帳相同</small></button></div>
   <div class="grp">一般</div><div class="list">
   <div class="li line"><span>啟動頁面</span><select id="set_start">${so}</select></div>
-  <div class="li line"><span>USD → TWD 匯率</span><input id="set_usd" inputmode="decimal" value="${S.settings.usdTwd}"></div>
-  <div class="li line"><span>JPY → TWD 匯率<small>日幣紀錄只有少數幾筆</small></span><input id="set_jpy" inputmode="decimal" value="${S.settings.jpyTwd}"></div>
+  <div class="li line"><span>USD → TWD 匯率<small>${esc(S.settings.fxSrc||'尚未取得自動匯率')}，每日自動更新</small></span><b>${S.settings.usdTwd}</b></div>
   <button class="li" data-a="manageCats">類別管理<small>新增、改名、換圖示、隱藏</small></button></div>
   <div class="grp">報價</div><div class="list">
   <button class="li" data-a="diag">測試報價<small>立刻抓一次股價與加密貨幣價格，並顯示每個來源的結果</small></button></div>
@@ -795,7 +794,7 @@ async function updatePrices(){
     let PJ=null;
     try{PJ=await fetchJSON('prices.json?_='+Date.now(),8000);const t=Date.parse(PJ.updated);log.push('✓ prices.json（每日 16:00 自動抓）：'+(t?new Date(t).toLocaleString('zh-TW',{hour12:false}):'?'))}catch(e){log.push('✗ prices.json：'+(e.message||e))}
     const pjTs=PJ&&Date.parse(PJ.updated)||Date.now();
-    if(PJ&&PJ.fx&&PJ.fx.USD>0){S.settings.usdTwd=PJ.fx.USD;if(PJ.fx.JPY>0)S.settings.jpyTwd=PJ.fx.JPY;changed=true;log.push(`✓ 匯率 台灣銀行：USD ${PJ.fx.USD}，JPY ${PJ.fx.JPY||'-'}`)}
+    if(PJ&&PJ.fx&&PJ.fx.USD>0){S.settings.usdTwd=PJ.fx.USD;S.settings.fxSrc=PJ.fx.src||'';changed=true;log.push(`✓ 匯率 ${PJ.fx.src||''}：USD ${PJ.fx.USD}`)}
     const done=new Set();
     if(PJ){
       for(const a of S.accounts){
@@ -989,8 +988,6 @@ document.addEventListener('change',e=>{
   else if(id==='stmp'){if(t.value){ui.st.ym=t.value;render()}}
   else if(id==='stf'||id==='stt'){ui.st[id==='stf'?'from':'to']=t.value;if(ui.st.from>ui.st.to){const x=ui.st.from;ui.st.from=ui.st.to;ui.st.to=x}render()}
   else if(id==='set_start'){S.settings.startTab=t.value;save()}
-  else if(id==='set_usd'){const v=parseFloat(t.value);if(v>0){S.settings.usdTwd=v;dirty();toast('已更新匯率')}}
-  else if(id==='set_jpy'){const v=parseFloat(t.value);if(v>0){S.settings.jpyTwd=v;dirty();toast('已更新匯率')}}
   else if(id==='f_type'){
     const v=t.value;$('#g_stock').hidden=v!=='stock';$('#g_crypto').hidden=v!=='invest';
     $('#g_bal').hidden=v==='stock';

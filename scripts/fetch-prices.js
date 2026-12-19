@@ -49,33 +49,23 @@ async function main() {
     console.log('櫃買', n, '檔');
   } catch (e) { out.errors.push('櫃買：' + e.message); console.log('櫃買失敗', e.message); }
 
-  // 台灣銀行牌告匯率：即期買入與即期賣出的中間價
+  // 央行：新臺幣對美元銀行間收盤匯率（官方開放資料，取最新一天）
   try {
-    const c = new AbortController(); const t = setTimeout(() => c.abort(), 20000);
-    const r = await fetch('https://rate.bot.com.tw/xrt/flcsv/0/day', { signal: c.signal, headers: { 'User-Agent': 'Mozilla/5.0' } });
-    clearTimeout(t);
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const raw = await r.text();
-    console.log('台銀回應', r.status, r.headers.get('content-type'), raw.length, JSON.stringify(raw.slice(0, 400)));
-    const lines = raw.split(/\r?\n/).filter(Boolean);
-    const fx = {};
-    for (const ln of lines.slice(1)) {
-      const f = ln.split(',').map(x => x.trim().replace(/^"|"$/g, ''));
-      const cur = f[0]; if (!['USD', 'JPY'].includes(cur)) continue;
-      const buy = num(f[3]), sell = num(f[13]);
-      if (buy && sell && sell >= buy) fx[cur] = +((buy + sell) / 2).toFixed(4);
-    }
-    if (!fx.USD) throw new Error('解析不到美金匯率：' + (lines[1] || '').slice(0, 80));
-    out.fx = { ...fx, src: '台灣銀行牌告（即期中間價）' };
-    console.log('台銀匯率', out.fx); ok++;
-  } catch (e) { out.errors.push('台銀匯率：' + e.message); console.log('台銀匯率失敗', e.message); }
+    const j = await getJSON('https://cpx.cbc.gov.tw/api/OpenData/FTDOpenData_Day');
+    let last = null;
+    for (const r of j) { const v = num(r.NTD_USD); if (v && r['日期']) last = { d: String(r['日期']), v }; }
+    if (!last) throw new Error('解析不到匯率');
+    const d = last.d.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1/$2/$3');
+    out.fx = { USD: last.v, src: '央行銀行間收盤 ' + d };
+    console.log('央行匯率', out.fx); ok++;
+  } catch (e) { out.errors.push('央行匯率：' + e.message); console.log('央行匯率失敗', e.message); }
 
   // 幣安：幣價（USDT）與 USDT/TWD
   for (const host of ['https://data-api.binance.vision', 'https://api.binance.com', 'https://api.binance.us']) {
     try {
       const all = await getJSON(host + '/api/v3/ticker/price');
       const m = {}; for (const t of all) m[t.symbol] = num(t.price);
-      let usdtTwd = (out.fx && out.fx.USD) || null, twdSrc = '台灣銀行 USD';
+      let usdtTwd = (out.fx && out.fx.USD) || null, twdSrc = '央行 USD';
       if (!usdtTwd) { usdtTwd = m.USDTTWD || null; twdSrc = '幣安 USDT/TWD'; }
       if (!usdtTwd) {
         try { const fx = await getJSON('https://open.er-api.com/v6/latest/USD'); usdtTwd = fx.rates.TWD; twdSrc = '匯率 open.er-api'; }
