@@ -792,7 +792,18 @@ async function updatePrices(){
   if(pricing)return pricing;
   pricing=(async()=>{
     const log=[];let changed=false;
-    const cs=S.accounts.filter(a=>a.crypto&&a.crypto.coin&&!a.archived);
+    let PJ=null;
+    try{PJ=await fetchJSON('prices.json?_='+Date.now(),8000);const t=Date.parse(PJ.updated);log.push('✓ prices.json（每日 16:00 自動抓）：'+(t?new Date(t).toLocaleString('zh-TW',{hour12:false}):'?'))}catch(e){log.push('✗ prices.json：'+(e.message||e))}
+    const pjTs=PJ&&Date.parse(PJ.updated)||Date.now();
+    const done=new Set();
+    if(PJ){
+      for(const a of S.accounts){
+        if(a.archived)continue;
+        if(a.crypto&&a.crypto.coin){const c=PJ.crypto&&PJ.crypto[a.crypto.coin];if(c&&c.twd>0){a.crypto.price=c.twd;a.crypto.ts=pjTs;a.crypto.src=c.src||'幣安';changed=true;done.add(a.id);log.push(`✓ ${a.crypto.coin} ${c.src||'幣安'}：${c.twd}`)}}
+        if(a.stock){const c=PJ.stocks&&PJ.stocks[a.stock.symbol];if(c&&c.price>0){a.stock.price=c.price;a.stock.ts=pjTs;a.stock.src=c.src||'證交所';changed=true;done.add(a.id);log.push(`✓ ${a.stock.symbol} ${c.src||'證交所'}：${c.price}`)}}
+      }
+    }
+    const cs=S.accounts.filter(a=>a.crypto&&a.crypto.coin&&!a.archived&&!done.has(a.id));
     if(cs.length){
       const ids=[...new Set(cs.map(a=>a.crypto.coin))];
       try{
@@ -802,7 +813,7 @@ async function updatePrices(){
           else log.push(`✗ ${a.crypto.coin} CoinGecko：查無此幣種 ID`)}
       }catch(e){log.push('✗ CoinGecko：'+(e.message||e))}
     }
-    for(const a of S.accounts.filter(a=>a.stock&&!a.archived)){
+    for(const a of S.accounts.filter(a=>a.stock&&!a.archived&&!done.has(a.id))){
       const r=await twStock(a.stock.symbol,a.stock.market,log);
       if(r){a.stock.price=r.p;a.stock.ts=Date.now();a.stock.src=r.src;changed=true}
     }

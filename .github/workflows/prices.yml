@@ -1,0 +1,30 @@
+name: 抓價
+
+on:
+  schedule:
+    - cron: '0 8 * * *'   # 每天 UTC 08:00 = 台灣下午 4:00
+  workflow_dispatch:       # 可手動執行
+
+permissions:
+  contents: write
+
+concurrency:
+  group: prices
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: 抓取報價
+        run: node scripts/fetch-prices.js
+      - name: 提交 prices.json
+        run: |
+          git config user.name "price-bot"
+          git config user.email "price-bot@users.noreply.github.com"
+          git add prices.json
+          if git diff --cached --quiet; then echo "沒有變動"; else git commit -m "更新報價 $(date -u +%F)" && git push; fi
