@@ -449,7 +449,7 @@ function pageAccounts(){
   const t=totals(),mn=monthNet();
   let h=`<div class="pg"><div class="hdr"><div class="pill"><button data-a="refresh">↻</button><button data-a="transfer">⇄</button></div><b style="font-size:19px">帳戶</b><button class="ibtn" data-a="addAcc">＋</button></div>`;
   const lb=S.settings.lastBackup,days=lb?Math.floor((Date.now()-lb)/864e5):null;
-  if(S.txs.length&&(lb==null||days>=14))h+=`<div class="banner"><span>${lb==null?'還沒備份過資料':'已 '+days+' 天沒備份'}</span><button data-a="exportJson">立即備份</button></div>`;
+  if(S.txs.length&&!S.settings.gOn&&(lb==null||days>=14))h+=`<div class="banner"><span>${lb==null?'還沒備份過資料':'已 '+days+' 天沒備份'}</span><button data-a="exportJson">立即備份</button></div>`;
   h+=`<div class="nw"><b class="${t.net<0?'r':'g'}">$${fmt0(t.net)}</b><span>淨資產</span></div>
   <div class="trio"><div><b class="g">${fmt0(t.assets)}</b><small class="sub">總資產</small></div><div><b class="r">${fmt0(t.liab)}</b><small class="sub">負債</small></div><div><b class="${mn<0?'r':'g'}">${fmt0(mn)}</b><small class="sub">本月收支</small></div></div>`;
   for(const [type,label] of GROUPS){
