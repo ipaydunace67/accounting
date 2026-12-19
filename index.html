@@ -135,6 +135,10 @@ small{color:var(--sub);font-size:12px}
 .add .keypad button{min-width:0}
 .add .keypad button{height:56px;border-radius:0;border:.5px solid #000;background:var(--c1);font-size:27px;font-weight:400}
 .add .keypad .op{background:#000;color:#ddd;font-size:24px}
+.mvb{min-width:40px;height:34px;padding:0 10px;border-radius:17px;background:var(--c3);color:#fff;font-size:16px;font-weight:600;margin-left:6px;flex:none}
+.mvb:disabled{opacity:.3}
+.mvb.on{background:var(--o);color:#000}
+div.row{cursor:default}
 /* stats */
 .tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:6px 0 10px}
 .tabs button{flex:none;padding:7px 14px;border-radius:18px;background:var(--c2);color:var(--sub);font-weight:600;font-size:15px}
@@ -327,17 +331,7 @@ function bestAcc(cat,kind){
 }
 let QK=[];
 function quickItems(){
-  const lim=new Date();lim.setDate(lim.getDate()-120);
-  const ls=lim.getFullYear()+'-'+p2(lim.getMonth()+1)+'-'+p2(lim.getDate());
-  const m=new Map();
-  for(const t of S.txs){
-    if(t.date<ls||(t.type!=='支'&&t.type!=='收')||SYS_CATS.includes(t.cat))continue;
-    const a=accById(t.acc);if(!a||a.archived||a.cur!==t.cur)continue;
-    const k=t.type+'|'+t.cat+'|'+t.acc+'|'+t.amount;
-    const e=m.get(k)||{type:t.type,cat:t.cat,acc:t.acc,amount:t.amount,n:0,last:''};
-    e.n++;if(t.date>e.last)e.last=t.date;m.set(k,e);
-  }
-  return [...m.values()].filter(e=>e.n>=3).sort((a,b)=>b.n-a.n||(b.last>a.last?1:-1)).slice(0,8);
+  return (S.settings.quickList||[]).filter(q=>{const a=accById(q.acc);return a&&!a.archived});
 }
 
 /* ================= UI 狀態 ================= */
@@ -567,7 +561,11 @@ function accChips(list,sel,act){
   return list.map(a=>`<button class="chip ${sel===a.id?'on':''}" data-a="${act}" data-v="${esc(a.id)}"><span class="mi">${iconHtml(a)}</span>${esc(a.name)}</button>`).join('');
 }
 function chipAccs(sel){
-  return pickAccs(sel).filter(a=>a.cur==='TWD'||a.id===sel);
+  const all=pickAccs(sel);let l;
+  if(Array.isArray(S.settings.accChips))l=S.settings.accChips.map(id=>all.find(a=>a.id===id)).filter(Boolean);
+  else l=all.filter(a=>a.cur==='TWD');
+  if(sel&&!l.some(a=>a.id===sel)){const x=all.find(a=>a.id===sel);if(x)l.push(x)}
+  return l;
 }
 const showExpr=e=>(e||'').replace(/\*/g,'×').replace(/\//g,'÷').replace(/-/g,'−');
 function accPickSheet(which){
@@ -575,6 +573,30 @@ function accPickSheet(which){
   const sel=which==='acc2'?D.acc2:D.acc;
   const l=pickAccs(sel).filter(a=>which!=='acc2'||a.id!==D.acc);
   sheet(which==='acc2'?'轉入帳戶':'帳戶',`<div class="list">${l.map(a=>`<button class="row" data-a="accPick" data-v="${esc(a.id)}"><span class="ic">${iconHtml(a)}</span><span class="mid"><b>${esc(a.name)}</b><small>${esc(a.cur)}</small></span>${a.id===sel?'<span class="g">✓</span>':''}</button>`).join('')}</div>`,{left:'‹ 返回'});
+}
+function accChipSheet(){
+  const all=pickAccs(null);
+  const cur=chipAccs(null);const sel=cur.map(a=>a.id);
+  const rest=all.filter(a=>!sel.includes(a.id));
+  const row=(a,on,i)=>`<div class="row"><span class="ic">${iconHtml(a)}</span><span class="mid"><b>${esc(a.name)}</b><small>${esc(a.cur)}</small></span>${on?`<button class="mvb" data-a="chipMv" data-v="${esc(a.id)}" data-d="-1" ${i===0?'disabled':''}>↑</button><button class="mvb" data-a="chipMv" data-v="${esc(a.id)}" data-d="1" ${i===sel.length-1?'disabled':''}>↓</button>`:''}<button class="mvb ${on?'on':''}" data-a="chipTog" data-v="${esc(a.id)}">${on?'✓':'＋'}</button></div>`;
+  sheet('帳戶快捷列',`<p class="sub" style="font-size:13px;margin:0 0 10px">打勾的帳戶會顯示在記一筆下方，順序依下面排列。沒打勾的仍可從「更多」選。</p>
+  <div class="list">${cur.map((a,i)=>row(a,true,i)).join('')}${rest.map(a=>row(a,false)).join('')}</div>
+  <button class="btn" data-a="chipReset" style="width:100%">恢復預設（所有台幣帳戶）</button>`,{left:'返回'});
+}
+function quickSheet(){
+  const l=S.settings.quickList||[];
+  sheet('常用金額鈕',`<p class="sub" style="font-size:13px;margin:0 0 10px">記一筆最上面的按鈕，點一下就用今天日期記一筆。</p>
+  <button class="btn p" data-a="qkNew" style="width:100%;margin-bottom:10px">＋ 新增</button>
+  ${l.length?`<div class="list">${l.map((q,i)=>{const c=catInfo(q.cat,q.type),a=accById(q.acc);return `<div class="row"><span class="ic">${c.emoji}</span><span class="mid"><b>${esc(q.cat)} ${q.type==='收'?'+':''}${fmt(q.amount)}</b><small>${esc(a?a.name:'（帳戶已刪除）')}</small></span><button class="mvb" data-a="qkDel" data-i="${i}">刪除</button></div>`}).join('')}</div>`:'<p class="sub" style="text-align:center;padding:20px 0">還沒有常用金額鈕</p>'}`,{left:'返回'});
+}
+function qkForm(type,keep){
+  keep=keep||{};
+  const cats=catList(type),accs=pickAccs(null).filter(a=>!a.archived);
+  SH={qkType:type};
+  sheet('新增常用金額鈕',`<div class="fld"><label>收支</label><select id="q_type"><option value="支" ${type==='支'?'selected':''}>支出</option><option value="收" ${type==='收'?'selected':''}>收入</option></select></div>
+  <div class="fld"><label>類別</label><select id="q_cat">${cats.map(c=>`<option value="${esc(c.name)}" ${keep.cat===c.name?'selected':''}>${c.emoji} ${esc(c.name)}</option>`).join('')}</select></div>
+  <div class="fld"><label>帳戶</label><select id="q_acc">${accs.map(a=>`<option value="${esc(a.id)}" ${keep.acc===a.id?'selected':''}>${esc(a.name)}（${esc(a.cur)}）</option>`).join('')}</select></div>
+  <div class="fld"><label>金額</label><input id="q_amt" inputmode="decimal" value="${esc(keep.amount||'')}" placeholder="例如 60"></div>`,{left:'返回',leftAct:'quickSheet',right:'儲存',rightAct:'qkSave'});
 }
 function pageAdd(){
   if(!D)D=newDraft();
@@ -728,6 +750,8 @@ function pageSettings(){
   <div class="grp">一般</div><div class="list">
   <div class="li line"><span>啟動頁面</span><select id="set_start">${so}</select></div>
   <div class="li line"><span>USD → TWD 匯率<small>${esc(S.settings.fxSrc||'尚未取得自動匯率')}，每日自動更新</small></span><b>${S.settings.usdTwd}</b></div>
+  <button class="li" data-a="accChipSheet">帳戶快捷列<small>記一筆下方的帳戶按鈕：${esc(chipAccs(null).map(a=>a.name).join('、')||'（無）')}</small></button>
+  <button class="li" data-a="quickSheet">常用金額鈕<small>記一筆最上面點一下就記的按鈕，目前 ${(S.settings.quickList||[]).length} 個</small></button>
   <button class="li" data-a="manageCats">類別管理<small>新增、改名、換圖示、隱藏</small></button></div>
   <div class="grp">報價</div><div class="list">
   <button class="li" data-a="diag">測試報價<small>立刻抓一次股價與加密貨幣價格，並顯示每個來源的結果</small></button></div>
@@ -957,6 +981,28 @@ const A={
     if(e.length>16)return;
     D.expr=e;$('#amt').textContent=showExpr(e)||'0';
   },
+  accChipSheet:()=>accChipSheet(),
+  chipTog:el=>{
+    const id=el.dataset.v;let l=chipAccs(null).map(a=>a.id);
+    l=l.includes(id)?l.filter(x=>x!==id):l.concat(id);
+    S.settings.accChips=l;save();accChipSheet();
+  },
+  chipMv:el=>{
+    const id=el.dataset.v,d=+el.dataset.d;const l=chipAccs(null).map(a=>a.id);
+    const i=l.indexOf(id),j=i+d;if(i<0||j<0||j>=l.length)return;
+    [l[i],l[j]]=[l[j],l[i]];S.settings.accChips=l;save();accChipSheet();
+  },
+  chipReset:()=>{delete S.settings.accChips;save();accChipSheet()},
+  quickSheet:()=>quickSheet(),
+  qkNew:()=>qkForm('支'),
+  qkDel:el=>{(S.settings.quickList||[]).splice(+el.dataset.i,1);save();quickSheet()},
+  qkSave:()=>{
+    const type=$('#q_type').value,cat=$('#q_cat').value,acc=$('#q_acc').value,amount=Math.round(parseFloat($('#q_amt').value)*100)/100;
+    if(!cat){toast('請先選類別');return}
+    if(!(amount>0)){toast('請輸入金額');return}
+    (S.settings.quickList=S.settings.quickList||[]).push({id:uid(),type,cat,acc,amount});
+    save();quickSheet();
+  },
   clearDraft:()=>{D=newDraft(D.type);render()},
   catSheet:()=>{
     sheet('類別',`<div class="catgrid">${catList(D.type).map(c=>`<button class="cat ${D.cat===c.name?'on':''}" data-a="catPick" data-v="${esc(c.name)}"><span>${c.emoji}</span><i>${esc(c.name)}</i></button>`).join('')}<button class="cat" data-a="newCat"><span>＋</span><i>新增類別</i></button></div>`,{left:'‹ 返回',right:'管理',rightAct:'catManageFromAdd'});
@@ -1082,6 +1128,7 @@ document.addEventListener('change',e=>{
   else if(id==='mp'){if(t.value){ui.month=t.value;ui.sel=null;render()}}
   else if(id==='stmp'){if(t.value){ui.st.ym=t.value;render()}}
   else if(id==='stf'||id==='stt'){ui.st[id==='stf'?'from':'to']=t.value;if(ui.st.from>ui.st.to){const x=ui.st.from;ui.st.from=ui.st.to;ui.st.to=x}render()}
+  else if(id==='q_type'){qkForm(t.value,{acc:$('#q_acc').value,amount:$('#q_amt').value})}
   else if(id==='set_start'){S.settings.startTab=t.value;save()}
   else if(id==='f_type'){
     const v=t.value;$('#g_stock').hidden=v!=='stock';$('#g_crypto').hidden=v!=='invest';
