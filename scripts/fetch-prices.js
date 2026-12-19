@@ -55,7 +55,9 @@ async function main() {
     const r = await fetch('https://rate.bot.com.tw/xrt/flcsv/0/day', { signal: c.signal, headers: { 'User-Agent': 'Mozilla/5.0' } });
     clearTimeout(t);
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    const lines = (await r.text()).split(/\r?\n/).filter(Boolean);
+    const raw = await r.text();
+    console.log('台銀回應', r.status, r.headers.get('content-type'), raw.length, JSON.stringify(raw.slice(0, 400)));
+    const lines = raw.split(/\r?\n/).filter(Boolean);
     const fx = {};
     for (const ln of lines.slice(1)) {
       const f = ln.split(',').map(x => x.trim().replace(/^"|"$/g, ''));
